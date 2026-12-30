@@ -2,7 +2,18 @@ export type DirecaoInicial = 'C' | 'V';
 export type TipoOpcao = 'CALL' | 'PUT';
 export type StatusOperacao = 'aberta' | 'encerrada';
 
-export type TipoEvento = 'abertura' | 'aumento' | 'rolagem' | 'edicao' | 'encerramento' | 'divisao';
+export type TipoEvento = 'abertura' | 'aumento' | 'rolagem' | 'edicao' | 'encerramento' | 'divisao' | 'trava';
+
+export interface Trava {
+  id: string;
+  custoUnitario: number;
+  quantidade: number;
+  strike: number | null;
+  dataLimite: string | null;
+  vencimentoReferencia: string;
+  valorRecebido: number;
+  dataCadastro: string;
+}
 
 export interface EventoOperacao {
   id: string;
@@ -30,6 +41,10 @@ export interface EventoOperacao {
   proporcao?: number;
   ehNovaOperacao?: boolean;
   quantidadeOriginalAntes?: number;
+
+  // For trava
+  travaId?: string;
+  valorTrava?: number;
 }
 
 export interface Rolagem {
@@ -66,6 +81,7 @@ export interface Operacao {
   precoEncerramento: number | null;
   resultadoFinal: number | null;
   historicoEventos?: EventoOperacao[];
+  travas?: Trava[];
   valorVinculadoDivida?: number | null;
   dividaVinculadaId?: string | null;
   valorContadoComoResultadoOpcoes?: number | null;

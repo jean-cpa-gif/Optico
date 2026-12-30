@@ -104,6 +104,7 @@ interface EncerrarOperacaoComVinculoParams {
   };
   resultadoProjetado: number;
   ativo: string;
+  valoresRecebidosTravas?: Record<string, number>;
 }
 
 interface DividasContextType {
@@ -466,7 +467,7 @@ export function DividasProvider({ children }: { children: React.ReactNode }) {
       valorVinculadoDivida,
       dividaVinculadaId: targetDividaId!,
       valorContadoComoResultadoOpcoes: sobra
-    });
+    }, params.valoresRecebidosTravas);
 
     // 5. Função de Desfazer Integrado em um único passo
     const desfazerIntegrado = () => {

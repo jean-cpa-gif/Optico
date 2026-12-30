@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, AlertTriangle, Scissors } from 'lucide-react';
 import { Operacao, EventoOperacao } from '@/types';
 import { formatCurrency } from '@/lib/utils';
+import { calcularCustoLiquidoTravas } from '@/lib/travas';
 
 // ==========================================
 // MODAL: AUMENTAR POSIÇÃO
@@ -208,6 +209,31 @@ export function ModalDividirOperacao({ op, onClose, onConfirm }: ModalDividirOpe
   const premioRestante = premioTotal * proporcaoRestante;
   const premioNova = premioTotal * proporcao;
 
+  const travasOriginais = op.travas || [];
+  const temTravas = travasOriginais.length > 0;
+  const travasRestantes = temTravas && !isInvalid
+    ? travasOriginais
+        .map(t => {
+          const qtdNova = Math.round(t.quantidade * proporcao);
+          const qtdRestante = t.quantidade - qtdNova;
+          const vrNova = Math.round((t.valorRecebido || 0) * proporcao * 100) / 100;
+          const vrRestante = Math.round(((t.valorRecebido || 0) - vrNova) * 100) / 100;
+          return { ...t, quantidade: qtdRestante, valorRecebido: vrRestante };
+        })
+        .filter(t => t.quantidade > 0)
+    : [];
+  const travasNovas = temTravas && !isInvalid
+    ? travasOriginais
+        .map(t => {
+          const qtdNova = Math.round(t.quantidade * proporcao);
+          const vrNova = Math.round((t.valorRecebido || 0) * proporcao * 100) / 100;
+          return { ...t, quantidade: qtdNova, valorRecebido: vrNova };
+        })
+        .filter(t => t.quantidade > 0)
+    : [];
+  const custoTravaRestante = calcularCustoLiquidoTravas(travasRestantes);
+  const custoTravaNova = calcularCustoLiquidoTravas(travasNovas);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
       <div className="bg-white dark:bg-slate-900 rounded-lg max-w-lg w-full shadow-xl border border-slate-200 dark:border-slate-800 animate-fade-in">
@@ -326,6 +352,14 @@ export function ModalDividirOperacao({ op, onClose, onConfirm }: ModalDividirOpe
                         {formatCurrency(premioRestante)}
                       </span>
                     </div>
+                    {temTravas && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Custo Trava:</span>
+                        <span className="font-bold font-mono text-rose-600 dark:text-rose-400">
+                          -{formatCurrency(custoTravaRestante)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -354,6 +388,14 @@ export function ModalDividirOperacao({ op, onClose, onConfirm }: ModalDividirOpe
                         {formatCurrency(premioNova)}
                       </span>
                     </div>
+                    {temTravas && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Custo Trava:</span>
+                        <span className="font-bold font-mono text-rose-600 dark:text-rose-400">
+                          -{formatCurrency(custoTravaNova)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

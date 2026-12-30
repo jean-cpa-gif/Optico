@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { Operacao, EventoOperacao, Rolagem } from '@/types';
+import { Operacao, EventoOperacao, Rolagem, Trava } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
+import { calcularCustoLiquidoTravas, calcularCustoBrutoTrava, calcularCustoLiquidoTrava, getHojeLocalISO } from '@/lib/travas';
+import { formatCurrency } from '@/lib/utils';
 
 interface EncerramentoVinculoDivida {
   valorVinculadoDivida: number; // positive for profit amortized, negative for loss registered as debt
@@ -8,17 +10,31 @@ interface EncerramentoVinculoDivida {
   valorContadoComoResultadoOpcoes: number;
 }
 
+export interface NovaTravaInput {
+  custoUnitario: number;
+  quantidade: number;
+  strike: number | null;
+  dataLimite: string | null;
+}
+
+export interface EditarTravaInput extends NovaTravaInput {
+  valorRecebido: number;
+}
+
 interface OperationsContextType {
   operacoes: Operacao[];
   addOperacao: (op: Omit<Operacao, 'id' | 'status' | 'premioLiquidoAcumulado' | 'quantidadeAtual' | 'strikeAtual' | 'precoMedioAtual' | 'historicoRolagens' | 'dataEncerramento' | 'precoEncerramento' | 'resultadoFinal' | 'historicoEventos'> & { dataAbertura: string }) => void;
   rolarOperacao: (id: string, rolagem: Omit<Rolagem, 'premioLiquidoDaRolagem' | 'precoMedioNovoCalculado'> & { novoAtivo?: string }) => void;
-  encerrarOperacao: (id: string, precoEncerramento: number, dataEncerramento: string, dadosVinculo?: EncerramentoVinculoDivida) => void;
+  encerrarOperacao: (id: string, precoEncerramento: number, dataEncerramento: string, dadosVinculo?: EncerramentoVinculoDivida, valoresRecebidosTravas?: Record<string, number>) => void;
   aumentarPosicao: (id: string, quantidade: number, preco: number, data: string) => void;
   dividirOperacao: (id: string, quantidadeSeparada: number) => void;
   editarOperacao: (id: string, campos: Partial<Operacao>) => void;
   excluirOperacao: (id: string) => void;
   editarEvento: (opId: string, eventId: string, novosCampos: Partial<EventoOperacao>) => void;
   excluirEvento: (opId: string, eventId: string) => void;
+  adicionarTrava: (opId: string, dados: NovaTravaInput) => void;
+  editarTrava: (opId: string, travaId: string, dados: EditarTravaInput) => void;
+  excluirTrava: (opId: string, travaId: string) => void;
   atribuirGrupoEstrategia: (opIds: string | string[], grupo: string | null) => void;
   importarDados: (dados: Operacao[], substituir: boolean) => void;
   limparDados: () => void;
@@ -179,6 +195,8 @@ export function recalcularOperacao(op: Operacao): Operacao {
   });
 
   const precoMedioAtual = quantidadeAtual > 0 ? Math.abs(premioLiquidoAcumulado) / quantidadeAtual : 0;
+  const travas: Trava[] = Array.isArray(op.travas) ? op.travas : [];
+  const custoLiquidoTravas = calcularCustoLiquidoTravas(travas);
   
   let resultadoFinal = op.resultadoFinal;
   let valorContadoComoResultadoOpcoes = op.valorContadoComoResultadoOpcoes ?? null;
@@ -186,7 +204,7 @@ export function recalcularOperacao(op: Operacao): Operacao {
   if (op.status === 'encerrada') {
     const precoEncerramento = op.precoEncerramento ?? 0;
     if (isVenda) {
-      resultadoFinal = premioLiquidoAcumulado - (quantidadeAtual * precoEncerramento);
+      resultadoFinal = premioLiquidoAcumulado - (quantidadeAtual * precoEncerramento) - custoLiquidoTravas;
     } else {
       resultadoFinal = premioLiquidoAcumulado + (quantidadeAtual * precoEncerramento);
     }
@@ -209,6 +227,7 @@ export function recalcularOperacao(op: Operacao): Operacao {
     premioLiquidoAcumulado,
     precoMedioAtual,
     historicoRolagens: rolagens,
+    travas,
     resultadoFinal,
     valorContadoComoResultadoOpcoes
   };
@@ -315,7 +334,8 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
       dataEncerramento: null,
       precoEncerramento: null,
       resultadoFinal: null,
-      historicoEventos: [aberturaEvento]
+      historicoEventos: [aberturaEvento],
+      travas: []
     };
     
     updateOperacoesWithUndo(prev => [novaOperacao, ...prev]);
@@ -368,14 +388,44 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
     id: string, 
     precoEncerramento: number, 
     dataEncerramento: string,
-    dadosVinculo?: EncerramentoVinculoDivida
+    dadosVinculo?: EncerramentoVinculoDivida,
+    valoresRecebidosTravas?: Record<string, number>
   ) => {
     updateOperacoesWithUndo(prev => prev.map(op => {
       if (op.id !== id || op.status !== 'aberta') return op;
 
+      let travasAtualizadas: Trava[] = Array.isArray(op.travas) ? [...op.travas] : [];
+      const eventosExtras: EventoOperacao[] = [];
+
+      if (valoresRecebidosTravas && travasAtualizadas.length > 0) {
+        travasAtualizadas = travasAtualizadas.map(t => {
+          if (Object.prototype.hasOwnProperty.call(valoresRecebidosTravas, t.id)) {
+            const novoRecebido = Math.max(0, Number(valoresRecebidosTravas[t.id]) || 0);
+            if (Math.abs(novoRecebido - (t.valorRecebido || 0)) > 0.001) {
+              const custoLiq = calcularCustoBrutoTrava(t) - novoRecebido;
+              eventosExtras.push({
+                id: uuidv4(),
+                tipo: 'trava',
+                data: dataEncerramento,
+                detalhes: `Venda da trava registrada no encerramento: ${t.quantidade.toLocaleString('pt-BR')}x (Recebido: ${formatCurrency(novoRecebido)} | Custo líq.: ${formatCurrency(custoLiq)})`,
+                travaId: t.id,
+                valorTrava: novoRecebido
+              });
+            }
+            return { ...t, valorRecebido: novoRecebido };
+          }
+          return t;
+        });
+      }
+
+      const custoTravasFinal = op.direcaoInicial === 'V' ? calcularCustoLiquidoTravas(travasAtualizadas) : 0;
+      const detalheTrava = travasAtualizadas.length > 0 && op.direcaoInicial === 'V'
+        ? ` | Trava líq.: ${formatCurrency(custoTravasFinal)}`
+        : '';
+
       const detalhesEncerramento = dadosVinculo
-        ? `Encerramento de posição: Preço R$ ${precoEncerramento.toFixed(2)} (Vinculada à dívida: R$ ${Math.abs(dadosVinculo.valorVinculadoDivida).toFixed(2)})`
-        : `Encerramento de posição: Preço R$ ${precoEncerramento.toFixed(2)}`;
+        ? `Encerramento de posição: Preço R$ ${precoEncerramento.toFixed(2)}${detalheTrava} (Vinculada à dívida: R$ ${Math.abs(dadosVinculo.valorVinculadoDivida).toFixed(2)})`
+        : `Encerramento de posição: Preço R$ ${precoEncerramento.toFixed(2)}${detalheTrava}`;
 
       const novoEvento: EventoOperacao = {
         id: uuidv4(),
@@ -390,7 +440,8 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
         status: 'encerrada' as const,
         precoEncerramento,
         dataEncerramento,
-        historicoEventos: [...(op.historicoEventos || []), novoEvento],
+        travas: travasAtualizadas,
+        historicoEventos: [...(op.historicoEventos || []), ...eventosExtras, novoEvento],
         valorVinculadoDivida: dadosVinculo ? dadosVinculo.valorVinculadoDivida : null,
         dividaVinculadaId: dadosVinculo ? dadosVinculo.dividaVinculadaId : null,
         valorContadoComoResultadoOpcoes: dadosVinculo ? dadosVinculo.valorContadoComoResultadoOpcoes : null
@@ -484,12 +535,42 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
         quantidadeOriginalAntes: quantidadeAtualOriginal
       };
 
+      // Repartir quantidade e valorRecebido das travas na mesma proporção
+      const travasOriginais: Trava[] = Array.isArray(opOriginal.travas) ? opOriginal.travas : [];
+      const travasRestantes: Trava[] = travasOriginais
+        .map(t => {
+          const qtdNova = Math.round(t.quantidade * proporcao);
+          const qtdRestante = t.quantidade - qtdNova;
+          const recebidoNovo = (t.valorRecebido || 0) * proporcao;
+          const recebidoRestante = (t.valorRecebido || 0) - recebidoNovo;
+          return {
+            ...t,
+            quantidade: qtdRestante,
+            valorRecebido: Math.round(recebidoRestante * 100) / 100
+          };
+        })
+        .filter(t => t.quantidade > 0);
+
+      const travasNovas: Trava[] = travasOriginais
+        .map(t => {
+          const qtdNova = Math.round(t.quantidade * proporcao);
+          const recebidoNovo = (t.valorRecebido || 0) * proporcao;
+          return {
+            ...t,
+            id: uuidv4(),
+            quantidade: qtdNova,
+            valorRecebido: Math.round(recebidoNovo * 100) / 100
+          };
+        })
+        .filter(t => t.quantidade > 0);
+
       // Operação original (a que permanece):
       const opOriginalAtualizada: Operacao = {
         ...opOriginal,
         quantidadeAtual: quantidadeRestante,
         premioLiquidoAcumulado: premioRestante,
         precoMedioAtual: opOriginal.precoMedioAtual,
+        travas: travasRestantes,
         historicoEventos: [...(opOriginal.historicoEventos || []), eventoDivisaoOrigem]
       };
 
@@ -502,6 +583,7 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
         premioLiquidoAcumulado: premioNova,
         precoMedioAtual: opOriginal.precoMedioAtual,
         historicoRolagens: [...(opOriginal.historicoRolagens || [])],
+        travas: travasNovas,
         status: 'aberta',
         dataEncerramento: null,
         precoEncerramento: null,
@@ -681,6 +763,128 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
     });
   };
 
+  const adicionarTrava = (opId: string, dados: NovaTravaInput) => {
+    const hoje = getHojeLocalISO();
+    updateOperacoesWithUndo(prev => prev.map(op => {
+      if (op.id !== opId) return op;
+
+      const novaTrava: Trava = {
+        id: uuidv4(),
+        custoUnitario: dados.custoUnitario,
+        quantidade: dados.quantidade,
+        strike: dados.strike,
+        dataLimite: dados.dataLimite || null,
+        vencimentoReferencia: op.vencimentoAtual,
+        valorRecebido: 0,
+        dataCadastro: hoje,
+      };
+
+      const custoTotal = calcularCustoBrutoTrava(novaTrava);
+      const strikeInfo = novaTrava.strike !== null ? ` | Strike: ${formatCurrency(novaTrava.strike)}` : '';
+      const limiteInfo = novaTrava.dataLimite ? ` | Limite: ${novaTrava.dataLimite.split('-').reverse().join('/')}` : '';
+
+      const novoEvento: EventoOperacao = {
+        id: uuidv4(),
+        tipo: 'trava',
+        data: hoje,
+        detalhes: `Trava adicionada: ${novaTrava.quantidade.toLocaleString('pt-BR')}x @ ${formatCurrency(novaTrava.custoUnitario)} (Custo: ${formatCurrency(custoTotal)}${strikeInfo}${limiteInfo})`,
+        travaId: novaTrava.id,
+        valorTrava: custoTotal,
+      };
+
+      const travasAtuais = Array.isArray(op.travas) ? op.travas : [];
+      return recalcularOperacao({
+        ...op,
+        travas: [...travasAtuais, novaTrava],
+        historicoEventos: [...(op.historicoEventos || []), novoEvento],
+      });
+    }));
+
+    showToast("Trava adicionada com sucesso!", {
+      label: "Desfazer",
+      onClick: desfazer
+    });
+  };
+
+  const editarTrava = (opId: string, travaId: string, dados: EditarTravaInput) => {
+    const hoje = getHojeLocalISO();
+    updateOperacoesWithUndo(prev => prev.map(op => {
+      if (op.id !== opId) return op;
+
+      const travasAtuais = Array.isArray(op.travas) ? op.travas : [];
+      const travaAlvo = travasAtuais.find(t => t.id === travaId);
+      if (!travaAlvo) return op;
+
+      const travaAtualizada: Trava = {
+        ...travaAlvo,
+        custoUnitario: dados.custoUnitario,
+        quantidade: dados.quantidade,
+        strike: dados.strike,
+        dataLimite: dados.dataLimite || null,
+        valorRecebido: Math.max(0, dados.valorRecebido || 0),
+      };
+
+      const custoTotal = calcularCustoBrutoTrava(travaAtualizada);
+      const custoLiquido = calcularCustoLiquidoTrava(travaAtualizada);
+      const recebidoInfo = travaAtualizada.valorRecebido > 0
+        ? ` | Recebido: ${formatCurrency(travaAtualizada.valorRecebido)} | Custo líq.: ${formatCurrency(custoLiquido)}`
+        : ` | Custo: ${formatCurrency(custoTotal)}`;
+      const strikeInfo = travaAtualizada.strike !== null ? ` | Strike: ${formatCurrency(travaAtualizada.strike)}` : '';
+
+      const novoEvento: EventoOperacao = {
+        id: uuidv4(),
+        tipo: 'trava',
+        data: hoje,
+        detalhes: `Trava editada: ${travaAtualizada.quantidade.toLocaleString('pt-BR')}x @ ${formatCurrency(travaAtualizada.custoUnitario)} (${recebidoInfo.replace(/^ \| /, '')}${strikeInfo})`,
+        travaId,
+        valorTrava: custoLiquido,
+      };
+
+      return recalcularOperacao({
+        ...op,
+        travas: travasAtuais.map(t => (t.id === travaId ? travaAtualizada : t)),
+        historicoEventos: [...(op.historicoEventos || []), novoEvento],
+      });
+    }));
+
+    showToast("Trava atualizada com sucesso!", {
+      label: "Desfazer",
+      onClick: desfazer
+    });
+  };
+
+  const excluirTrava = (opId: string, travaId: string) => {
+    const hoje = getHojeLocalISO();
+    updateOperacoesWithUndo(prev => prev.map(op => {
+      if (op.id !== opId) return op;
+
+      const travasAtuais = Array.isArray(op.travas) ? op.travas : [];
+      const travaAlvo = travasAtuais.find(t => t.id === travaId);
+      if (!travaAlvo) return op;
+
+      const custoLiquido = calcularCustoLiquidoTrava(travaAlvo);
+      const novoEvento: EventoOperacao = {
+        id: uuidv4(),
+        tipo: 'trava',
+        data: hoje,
+        detalhes: `Trava excluída: ${travaAlvo.quantidade.toLocaleString('pt-BR')}x @ ${formatCurrency(travaAlvo.custoUnitario)} (Custo líq.: ${formatCurrency(custoLiquido)})`,
+        travaId,
+        valorTrava: custoLiquido,
+      };
+
+      return recalcularOperacao({
+        ...op,
+        travas: travasAtuais.filter(t => t.id !== travaId),
+        historicoEventos: [...(op.historicoEventos || []), novoEvento],
+      });
+    }));
+
+    showToast("Trava excluída!", {
+      label: "Desfazer",
+      onClick: desfazer
+    });
+  };
+
   const atribuirGrupoEstrategia = (opIds: string | string[], grupo: string | null) => {
     const ids = Array.isArray(opIds) ? new Set(opIds) : new Set([opIds]);
     const grupoLimpo = grupo && grupo.trim() !== '' ? grupo.trim() : null;
@@ -708,7 +912,10 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
 
   const importarDados = (dados: Operacao[], substituir: boolean) => {
     updateOperacoesWithUndo(prev => {
-      const carregados = dados.map(op => garantirHistoricoEventos(op));
+      const carregados = dados.map(op => recalcularOperacao(garantirHistoricoEventos({
+        ...op,
+        travas: Array.isArray(op.travas) ? op.travas : []
+      })));
       if (substituir) {
         return carregados;
       } else {
@@ -740,6 +947,9 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
       excluirOperacao,
       editarEvento,
       excluirEvento,
+      adicionarTrava,
+      editarTrava,
+      excluirTrava,
       atribuirGrupoEstrategia,
       importarDados, 
       limparDados,

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useOperations } from '@/store/OperationsContext';
 import { useDividas } from '@/store/DividasContext';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import { ChevronDown, ChevronUp, Pencil, Trash2, Clock, X, Link2, Layers } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pencil, Trash2, Clock, X, Link2, Layers, Shield, ShieldCheck } from 'lucide-react';
 import { Operacao, EventoOperacao, Divida } from '@/types';
 import { 
   ModalEditarOperacao, 
@@ -12,9 +12,21 @@ import {
 import { ModalAjustarVinculoAoEditar } from '@/components/ModalAjustarVinculoAoEditar';
 import { ModalAgruparEstrategia } from '@/components/ModalAgruparEstrategia';
 import { ResumoConjuntoEstrategia } from '@/components/ResumoConjuntoEstrategia';
+import { ModalTrava } from '@/components/ModalTrava';
+import { calcularCustoLiquidoTravas } from '@/lib/travas';
 
 export default function Historico() {
-  const { operacoes, editarOperacao, excluirOperacao, editarEvento, excluirEvento, atribuirGrupoEstrategia } = useOperations();
+  const {
+    operacoes,
+    editarOperacao,
+    excluirOperacao,
+    editarEvento,
+    excluirEvento,
+    atribuirGrupoEstrategia,
+    adicionarTrava,
+    editarTrava,
+    excluirTrava,
+  } = useOperations();
   const { dividas, ajustarVinculoOperacao } = useDividas();
   const encerradas = operacoes.filter(op => op.status === 'encerrada');
   
@@ -26,6 +38,8 @@ export default function Historico() {
   const [excluirModal, setExcluirModal] = useState<{ op: Operacao | null; open: boolean }>({ op: null, open: false });
   const [editarEventoModal, setEditarEventoModal] = useState<{ op: Operacao | null; evento: EventoOperacao | null; open: boolean }>({ op: null, evento: null, open: false });
   const [agruparModal, setAgruparModal] = useState<{ op: Operacao | null; open: boolean }>({ op: null, open: false });
+  const [travaModalOpId, setTravaModalOpId] = useState<string | null>(null);
+  const travaModalOp = travaModalOpId ? operacoes.find(o => o.id === travaModalOpId) || null : null;
 
   // Modal para ajuste de vínculo de dívida ao editar operação encerrada
   const [ajustarVinculoModal, setAjustarVinculoModal] = useState<{
@@ -141,6 +155,7 @@ export default function Historico() {
                   onEditar={() => setEditarModal({ op, open: true })}
                   onExcluir={() => setExcluirModal({ op, open: true })}
                   onAgrupar={() => setAgruparModal({ op, open: true })}
+                  onTrava={() => setTravaModalOpId(op.id)}
                   onFiltrarEstrategia={(grupo) => setFiltroEstrategia(grupo)}
                   onEditEvent={(evt) => setEditarEventoModal({ op, evento: evt, open: true })}
                   onDeleteEvent={(evtId) => excluirEvento(op.id, evtId)}
@@ -229,7 +244,8 @@ export default function Historico() {
               if (campos.quantidadeInicial !== undefined && campos.precoMedioOriginal !== undefined) {
                 premioLiq = isVenda ? (campos.quantidadeInicial * campos.precoMedioOriginal) : -(campos.quantidadeInicial * campos.precoMedioOriginal);
               }
-              const novoResFinal = isVenda ? (premioLiq - qtd * precoEnc) : (premioLiq + qtd * precoEnc);
+              const custoTravas = isVenda ? calcularCustoLiquidoTravas(op.travas) : 0;
+              const novoResFinal = isVenda ? (premioLiq - qtd * precoEnc - custoTravas) : (premioLiq + qtd * precoEnc);
               const valorVinc = op.valorVinculadoDivida;
               const isLucroVinculado = valorVinc > 0;
               const isLucroNovo = novoResFinal > 0;
@@ -338,6 +354,16 @@ export default function Historico() {
           }}
         />
       )}
+
+      {travaModalOp && (
+        <ModalTrava
+          op={travaModalOp}
+          onClose={() => setTravaModalOpId(null)}
+          onAdicionar={(dados) => adicionarTrava(travaModalOp.id, dados)}
+          onEditar={(travaId, dados) => editarTrava(travaModalOp.id, travaId, dados)}
+          onExcluir={(travaId) => excluirTrava(travaModalOp.id, travaId)}
+        />
+      )}
     </div>
   );
 }
@@ -351,6 +377,7 @@ interface HistoricoRowProps {
   onEditar: () => void;
   onExcluir: () => void;
   onAgrupar: () => void;
+  onTrava: () => void;
   onFiltrarEstrategia?: (grupo: string) => void;
   onEditEvent: (evt: EventoOperacao) => void;
   onDeleteEvent: (evtId: string) => void;
@@ -364,6 +391,7 @@ function HistoricoRow({
   onEditar, 
   onExcluir, 
   onAgrupar,
+  onTrava,
   onFiltrarEstrategia,
   onEditEvent, 
   onDeleteEvent 
@@ -372,6 +400,9 @@ function HistoricoRow({
   const temVinculo = op.valorVinculadoDivida !== null && op.valorVinculadoDivida !== undefined && op.valorVinculadoDivida !== 0;
   const valorVinculadoAbs = Math.abs(op.valorVinculadoDivida || 0);
   const isAmortizacao = (op.valorVinculadoDivida || 0) > 0;
+  const isVenda = op.direcaoInicial === 'V';
+  const temTravas = (op.travas?.length ?? 0) > 0;
+  const custoLiquidoTravas = temTravas ? calcularCustoLiquidoTravas(op.travas) : 0;
 
   return (
     <>
@@ -424,6 +455,11 @@ function HistoricoRow({
           <div className={`font-mono tracking-tighter font-medium ${op.resultadoFinal! >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
             {formatCurrency(op.resultadoFinal!)}
           </div>
+          {isVenda && temTravas && (
+            <div className="text-[10px] text-rose-600 dark:text-rose-400 font-mono">
+              Trava: -{formatCurrency(custoLiquidoTravas)}
+            </div>
+          )}
           {temVinculo && op.valorContadoComoResultadoOpcoes !== null && op.valorContadoComoResultadoOpcoes !== undefined && (
             <div className="text-[10px] text-slate-400 font-mono">
               Opções: {formatCurrency(op.valorContadoComoResultadoOpcoes)}
@@ -432,6 +468,24 @@ function HistoricoRow({
         </td>
         <td className="px-4 py-3 text-center">
           <div className="flex items-center justify-center gap-1">
+            {isVenda && (
+              <button
+                type="button"
+                onClick={onTrava}
+                title={temTravas ? "Gerenciar trava" : "Adicionar trava"}
+                className={`p-1 rounded transition-colors cursor-pointer ${
+                  temTravas
+                    ? 'text-teal-600 dark:text-teal-400 hover:text-teal-700 dark:hover:text-teal-300'
+                    : 'text-slate-400 hover:text-teal-600 dark:hover:text-teal-400'
+                }`}
+              >
+                {temTravas ? (
+                  <ShieldCheck className="w-3.5 h-3.5 fill-teal-500/20" />
+                ) : (
+                  <Shield className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
             <button 
               onClick={onAgrupar}
               title={op.grupoEstrategia ? `Gerenciar estratégia (${op.grupoEstrategia})` : "Agrupar em estratégia"}
@@ -480,6 +534,7 @@ function HistoricoRow({
                   if (evt.tipo === 'rolagem') dotColor = "bg-violet-500";
                   if (evt.tipo === 'edicao') dotColor = "bg-slate-400";
                   if (evt.tipo === 'encerramento') dotColor = "bg-emerald-500";
+                  if (evt.tipo === 'trava') dotColor = "bg-teal-500";
 
                   return (
                     <div key={evt.id || idx} className="relative group text-xs">
@@ -493,7 +548,7 @@ function HistoricoRow({
                         </div>
                         
                         {/* Interactive inline editing for rolagem, aumento, and opening events inside history */}
-                        {evt.tipo !== 'edicao' && evt.tipo !== 'encerramento' && (
+                        {evt.tipo !== 'edicao' && evt.tipo !== 'encerramento' && evt.tipo !== 'trava' && (
                           <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-sm p-0.5 shadow-sm">
                             <button 
                               onClick={() => onEditEvent(evt)}

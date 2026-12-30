@@ -2,9 +2,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useOperations } from '@/store/OperationsContext';
 import { useDividas } from '@/store/DividasContext';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { calcularResumoTravas, calcularCustoBrutoTrava, calcularCustoLiquidoTravas } from '@/lib/travas';
 import { differenceInDays } from 'date-fns';
 import { Operacao, EventoOperacao, Divida } from '@/types';
-import { X, ChevronDown, ChevronUp, Pencil, Trash2, Clock, Plus, AlertTriangle, SlidersHorizontal, Search, Scissors, Link2, Layers } from 'lucide-react';
+import { X, ChevronDown, ChevronUp, Pencil, Trash2, Clock, Plus, AlertTriangle, SlidersHorizontal, Search, Scissors, Link2, Layers, Shield, ShieldCheck } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import VencimentoAlerta from '@/components/VencimentoAlerta';
 import { 
@@ -16,10 +17,11 @@ import {
 } from '@/components/Modals';
 import { ModalVincularDivida } from '@/components/ModalVincularDivida';
 import { ModalAgruparEstrategia } from '@/components/ModalAgruparEstrategia';
+import { ModalTrava } from '@/components/ModalTrava';
 import { ResumoConjuntoEstrategia } from '@/components/ResumoConjuntoEstrategia';
 
 export default function OperacoesAbertas() {
-  const { operacoes, rolarOperacao, encerrarOperacao, aumentarPosicao, dividirOperacao, editarOperacao, excluirOperacao, editarEvento, excluirEvento, atribuirGrupoEstrategia } = useOperations();
+  const { operacoes, rolarOperacao, encerrarOperacao, aumentarPosicao, dividirOperacao, editarOperacao, excluirOperacao, editarEvento, excluirEvento, adicionarTrava, editarTrava, excluirTrava, atribuirGrupoEstrategia } = useOperations();
   const { dividas, encerrarOperacaoComVinculo } = useDividas();
   const abertas = operacoes.filter(op => op.status === 'aberta');
   const dividasAtivas = dividas.filter(d => d.status === 'aberta');
@@ -59,6 +61,7 @@ export default function OperacoesAbertas() {
     dataEncerramento: string;
     precoEncerramento: number;
     resultadoProjetado: number;
+    valoresRecebidosTravas?: Record<string, number>;
   }>({
     op: null,
     open: false,
@@ -73,6 +76,8 @@ export default function OperacoesAbertas() {
   const [excluirModal, setExcluirModal] = useState<{ op: Operacao | null; open: boolean }>({ op: null, open: false });
   const [editarEventoModal, setEditarEventoModal] = useState<{ op: Operacao | null; evento: EventoOperacao | null; open: boolean }>({ op: null, evento: null, open: false });
   const [agruparModal, setAgruparModal] = useState<{ op: Operacao | null; open: boolean }>({ op: null, open: false });
+  const [travaModalOpId, setTravaModalOpId] = useState<string | null>(null);
+  const travaModalOp = travaModalOpId ? operacoes.find(o => o.id === travaModalOpId) || null : null;
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -397,6 +402,7 @@ export default function OperacoesAbertas() {
             onEditar={() => setEditarModal({ op, open: true })}
             onExcluir={() => setExcluirModal({ op, open: true })}
             onAgrupar={() => setAgruparModal({ op, open: true })}
+            onTrava={() => setTravaModalOpId(op.id)}
             onFiltrarEstrategia={(grupo) => setFiltroEstrategia(grupo)}
             onEditEvent={(evt) => setEditarEventoModal({ op, evento: evt, open: true })}
             onDeleteEvent={(evtId) => excluirEvento(op.id, evtId)}
@@ -441,6 +447,7 @@ export default function OperacoesAbertas() {
                 onEditar={() => setEditarModal({ op, open: true })}
                 onExcluir={() => setExcluirModal({ op, open: true })}
                 onAgrupar={() => setAgruparModal({ op, open: true })}
+                onTrava={() => setTravaModalOpId(op.id)}
                 onFiltrarEstrategia={(g) => setFiltroEstrategia(g)}
               />
             ))}
@@ -453,11 +460,11 @@ export default function OperacoesAbertas() {
         <ModalEncerrar 
           op={encerrarModal.op} 
           onClose={() => setEncerrarModal({ op: null, open: false })}
-          onConfirm={(preco, data) => {
-            encerrarOperacao(encerrarModal.op!.id, preco, data);
+          onConfirm={(preco, data, valoresRecebidosTravas) => {
+            encerrarOperacao(encerrarModal.op!.id, preco, data, undefined, valoresRecebidosTravas);
             setEncerrarModal({ op: null, open: false });
           }}
-          onVincularDivida={(preco, data, resProj) => {
+          onVincularDivida={(preco, data, resProj, valoresRecebidosTravas) => {
             const opAlvo = encerrarModal.op;
             setEncerrarModal({ op: null, open: false });
             setVincularModal({
@@ -465,7 +472,8 @@ export default function OperacoesAbertas() {
               open: true,
               dataEncerramento: data,
               precoEncerramento: preco,
-              resultadoProjetado: resProj
+              resultadoProjetado: resProj,
+              valoresRecebidosTravas
             });
           }}
         />
@@ -490,7 +498,8 @@ export default function OperacoesAbertas() {
               valorVinculado,
               novaDivida,
               resultadoProjetado: vincularModal.resultadoProjetado,
-              ativo: vincularModal.op!.ativo
+              ativo: vincularModal.op!.ativo,
+              valoresRecebidosTravas: vincularModal.valoresRecebidosTravas
             });
 
             setVincularModal({ op: null, open: false, dataEncerramento: '', precoEncerramento: 0, resultadoProjetado: 0 });
@@ -579,6 +588,16 @@ export default function OperacoesAbertas() {
           }}
         />
       )}
+
+      {travaModalOp && (
+        <ModalTrava
+          op={travaModalOp}
+          onClose={() => setTravaModalOpId(null)}
+          onAdicionar={(dados) => adicionarTrava(travaModalOp.id, dados)}
+          onEditar={(travaId, dados) => editarTrava(travaModalOp.id, travaId, dados)}
+          onExcluir={(travaId) => excluirTrava(travaModalOp.id, travaId)}
+        />
+      )}
     </div>
   );
 }
@@ -593,6 +612,7 @@ interface OperacaoCardProps {
   onEditar: () => void;
   onExcluir: () => void;
   onAgrupar: () => void;
+  onTrava: () => void;
   onFiltrarEstrategia?: (grupo: string) => void;
   onEditEvent: (evt: EventoOperacao) => void;
   onDeleteEvent: (evtId: string) => void;
@@ -609,6 +629,7 @@ function OperacaoCard({
   onEditar, 
   onExcluir, 
   onAgrupar,
+  onTrava,
   onFiltrarEstrategia,
   onEditEvent, 
   onDeleteEvent, 
@@ -616,6 +637,8 @@ function OperacaoCard({
   onToggleExpand 
 }: OperacaoCardProps) {
   const daysLeft = differenceInDays(new Date(op.vencimentoAtual), new Date());
+  const resumoTravas = calcularResumoTravas(op);
+  const isVenda = op.direcaoInicial === 'V';
   
   let daysColor = "text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-900/20";
   if (daysLeft <= 15 && daysLeft > 5) daysColor = "text-amber-600 bg-amber-50 dark:text-amber-400 dark:bg-amber-900/20";
@@ -654,6 +677,24 @@ function OperacaoCard({
           </div>
           
           <div className="flex items-center gap-1.5">
+            {isVenda && (
+              <button
+                type="button"
+                onClick={onTrava}
+                title="Adicionar trava"
+                className={`transition-colors p-1 cursor-pointer ${
+                  resumoTravas.temTravas
+                    ? 'text-teal-600 dark:text-teal-400 hover:text-teal-700 dark:hover:text-teal-300'
+                    : 'text-slate-400 hover:text-teal-600 dark:hover:text-teal-400'
+                }`}
+              >
+                {resumoTravas.temTravas ? (
+                  <ShieldCheck className="w-3.5 h-3.5 fill-teal-500/20" />
+                ) : (
+                  <Shield className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
             <button 
               onClick={onAgrupar}
               title={op.grupoEstrategia ? `Gerenciar estratégia (${op.grupoEstrategia})` : "Agrupar em estratégia"}
@@ -705,6 +746,53 @@ function OperacaoCard({
           <p className={`text-lg font-bold font-mono tracking-tighter ${op.premioLiquidoAcumulado >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
             {formatCurrency(op.premioLiquidoAcumulado)}
           </p>
+
+          {resumoTravas.temTravas && (
+            <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-700/70 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Custo da trava</span>
+                <span className="inline-flex items-center gap-1.5 font-mono font-bold text-rose-600 dark:text-rose-400">
+                  -{formatCurrency(resumoTravas.custoLiquidoTotal)}
+                  <button
+                    type="button"
+                    onClick={onTrava}
+                    title="Editar trava"
+                    className="text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 transition-colors p-0.5 cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-700/50">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">Prêmio após trava</span>
+                <span className={`font-mono font-bold text-sm tracking-tight ${resumoTravas.premioAposTrava >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {formatCurrency(resumoTravas.premioAposTrava)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Breakeven com trava</span>
+                <span className="font-mono font-bold text-slate-800 dark:text-slate-100">
+                  {formatCurrency(resumoTravas.breakevenComTrava)}
+                </span>
+              </div>
+
+              {resumoTravas.aviso ? (
+                <div className="flex items-center gap-1.5 pt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/40 rounded px-2 py-1">
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span>{resumoTravas.aviso.texto}</span>
+                </div>
+              ) : resumoTravas.perdaMaxima !== null ? (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-slate-500 dark:text-slate-400">Perda máxima</span>
+                  <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                    {formatCurrency(resumoTravas.perdaMaxima)}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
       </div>
 
@@ -731,6 +819,7 @@ function OperacaoCard({
                 if (evt.tipo === 'rolagem') dotColor = "bg-violet-500";
                 if (evt.tipo === 'edicao') dotColor = "bg-slate-400";
                 if (evt.tipo === 'encerramento') dotColor = "bg-emerald-500";
+                if (evt.tipo === 'trava') dotColor = "bg-teal-500";
 
                 return (
                   <div key={evt.id || idx} className="relative group/evt text-xs">
@@ -744,7 +833,7 @@ function OperacaoCard({
                       </div>
                       
                       {/* Interactive inline editing for rolagem, aumento, and opening events */}
-                      {evt.tipo !== 'edicao' && evt.tipo !== 'encerramento' && (
+                      {evt.tipo !== 'edicao' && evt.tipo !== 'encerramento' && evt.tipo !== 'trava' && (
                         <div className="opacity-0 group-hover/evt:opacity-100 transition-opacity flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-sm p-0.5 shadow-sm">
                           <button 
                             onClick={() => onEditEvent(evt)}
@@ -816,20 +905,43 @@ function ModalEncerrar({
 }: { 
   op: Operacao; 
   onClose: () => void; 
-  onConfirm: (p: number, d: string) => void;
-  onVincularDivida: (p: number, d: string, resProj: number) => void;
+  onConfirm: (p: number, d: string, valoresRecebidosTravas?: Record<string, number>) => void;
+  onVincularDivida: (p: number, d: string, resProj: number, valoresRecebidosTravas?: Record<string, number>) => void;
 }) {
   const [preco, setPreco] = useState('');
   const [data, setData] = useState(new Date().toISOString().split('T')[0]);
+  const travas = Array.isArray(op.travas) ? op.travas : [];
+  const isVenda = op.direcaoInicial === 'V';
+  const temTravasVenda = isVenda && travas.length > 0;
+
+  const [valoresRecebidosStr, setValoresRecebidosStr] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const t of travas) {
+      init[t.id] = (t.valorRecebido || 0).toString();
+    }
+    return init;
+  });
 
   const parsedPreco = parseFloat(preco.replace(',', '.'));
   const isPrecoValido = preco.trim() !== '' && !isNaN(parsedPreco) && parsedPreco >= 0;
   const p = isPrecoValido ? parsedPreco : 0;
-  const isVenda = op.direcaoInicial === 'V';
+
+  const valoresRecebidosNum: Record<string, number> = {};
+  let travasComValores = travas;
+  if (temTravasVenda) {
+    travasComValores = travas.map(t => {
+      const raw = valoresRecebidosStr[t.id] ?? '0';
+      const parsed = parseFloat(raw.replace(',', '.'));
+      const val = !isNaN(parsed) && parsed >= 0 ? parsed : 0;
+      valoresRecebidosNum[t.id] = val;
+      return { ...t, valorRecebido: val };
+    });
+  }
+  const custoLiquidoTravas = temTravasVenda ? calcularCustoLiquidoTravas(travasComValores) : 0;
   
   let resultadoProjetado = 0;
   if (isVenda) {
-    resultadoProjetado = op.premioLiquidoAcumulado - (op.quantidadeAtual * p);
+    resultadoProjetado = op.premioLiquidoAcumulado - (op.quantidadeAtual * p) - custoLiquidoTravas;
   } else {
     resultadoProjetado = op.premioLiquidoAcumulado + (op.quantidadeAtual * p);
   }
@@ -848,7 +960,7 @@ function ModalEncerrar({
           </button>
         </div>
         
-        <div className="p-4 space-y-4">
+        <div className="p-4 space-y-4 max-h-[70vh] overflow-y-auto">
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Data do Encerramento *
@@ -888,7 +1000,59 @@ function ModalEncerrar({
             )}
           </div>
 
-          <div className="bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded mt-4 border border-slate-200 dark:border-slate-700">
+          {temTravasVenda && (
+            <div className="p-3 rounded border border-teal-200/80 dark:border-teal-900/50 bg-teal-50/40 dark:bg-teal-950/20 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Custo líquido da{travas.length > 1 ? 's travas' : ' trava'}
+                </span>
+                <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                  -{formatCurrency(custoLiquidoTravas)}
+                </span>
+              </div>
+
+              {travas.map((t, idx) => (
+                <div key={t.id} className="space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Valor recebido na venda da trava{travas.length > 1 ? ` #${idx + 1}` : ''} (R$)
+                    <span className="text-slate-400 font-mono ml-1">
+                      ({t.quantidade.toLocaleString('pt-BR')}x • custo {formatCurrency(calcularCustoBrutoTrava(t))})
+                    </span>
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0,00"
+                    value={valoresRecebidosStr[t.id] ?? '0'}
+                    onChange={(e) =>
+                      setValoresRecebidosStr(prev => ({ ...prev, [t.id]: e.target.value }))
+                    }
+                    className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded mt-4 border border-slate-200 dark:border-slate-700 space-y-1">
+            {temTravasVenda && (
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5 pb-1.5 mb-1.5 border-b border-slate-200 dark:border-slate-700">
+                <div className="flex justify-between">
+                  <span>Prêmio líquido acumulado</span>
+                  <span className="font-mono">{formatCurrency(op.premioLiquidoAcumulado)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Recompra ({op.quantidadeAtual.toLocaleString('pt-BR')}x)</span>
+                  <span className="font-mono text-rose-600 dark:text-rose-400">-{formatCurrency(op.quantidadeAtual * p)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Custo líquido da{travas.length > 1 ? 's travas' : ' trava'}</span>
+                  <span className="font-mono text-rose-600 dark:text-rose-400">-{formatCurrency(custoLiquidoTravas)}</span>
+                </div>
+              </div>
+            )}
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">Resultado Final Projetado</p>
             <p className={`text-xl font-bold font-mono ${resultadoProjetado >= 0 ? 'text-green-600 dark:text-green-500' : 'text-red-600 dark:text-red-500'}`}>
               {formatCurrency(resultadoProjetado)}
@@ -903,7 +1067,7 @@ function ModalEncerrar({
           
           <button
             type="button"
-            onClick={() => podeVincular && onVincularDivida(p, data, resultadoProjetado)}
+            onClick={() => podeVincular && onVincularDivida(p, data, resultadoProjetado, temTravasVenda ? valoresRecebidosNum : undefined)}
             disabled={!podeVincular}
             title={!isPrecoValido ? "Informe um preço válido antes de vincular" : (!temResultadoNaoZero ? "Resultado zero não possui valor para vincular à dívida" : "Vincular à Dívida")}
             className="flex-1 py-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 disabled:opacity-50 disabled:cursor-not-allowed font-semibold rounded-sm text-xs transition-colors shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
@@ -914,7 +1078,7 @@ function ModalEncerrar({
 
           <button 
             type="button"
-            onClick={() => podeEncerrar && onConfirm(p, data)} 
+            onClick={() => podeEncerrar && onConfirm(p, data, temTravasVenda ? valoresRecebidosNum : undefined)} 
             disabled={!podeEncerrar}
             className="flex-1 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-sm text-xs font-semibold transition-colors shadow-sm cursor-pointer"
           >
@@ -1075,6 +1239,7 @@ function OperacaoEncerradaCard({
   onEditar,
   onExcluir,
   onAgrupar,
+  onTrava,
   onFiltrarEstrategia,
   dividas
 }: {
@@ -1083,6 +1248,7 @@ function OperacaoEncerradaCard({
   onEditar: () => void;
   onExcluir: () => void;
   onAgrupar: () => void;
+  onTrava: () => void;
   onFiltrarEstrategia?: (grupo: string) => void;
   dividas: Divida[];
 }) {
@@ -1090,6 +1256,9 @@ function OperacaoEncerradaCard({
   const temVinculo = op.valorVinculadoDivida !== null && op.valorVinculadoDivida !== undefined && op.valorVinculadoDivida !== 0;
   const valorVinculadoAbs = Math.abs(op.valorVinculadoDivida || 0);
   const isAmortizacao = (op.valorVinculadoDivida || 0) > 0;
+  const isVenda = op.direcaoInicial === 'V';
+  const temTravas = (op.travas?.length ?? 0) > 0;
+  const custoLiquidoTravas = temTravas ? calcularCustoLiquidoTravas(op.travas) : 0;
 
   return (
     <div className="bg-white dark:bg-slate-800 rounded-md card-shadow border border-slate-200 dark:border-slate-700 flex flex-col overflow-hidden opacity-95 hover:border-slate-300 dark:hover:border-slate-600 transition-all">
@@ -1123,6 +1292,24 @@ function OperacaoEncerradaCard({
             <span className="px-2 py-0.5 rounded-sm text-[9px] font-bold bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
               ENCERRADA
             </span>
+            {isVenda && (
+              <button
+                type="button"
+                onClick={onTrava}
+                title={temTravas ? "Gerenciar trava" : "Adicionar trava"}
+                className={`p-1 cursor-pointer transition-colors ${
+                  temTravas
+                    ? 'text-teal-600 dark:text-teal-400 hover:text-teal-700 dark:hover:text-teal-300'
+                    : 'text-slate-400 hover:text-teal-600 dark:hover:text-teal-400'
+                }`}
+              >
+                {temTravas ? (
+                  <ShieldCheck className="w-3.5 h-3.5 fill-teal-500/20" />
+                ) : (
+                  <Shield className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
             <button 
               onClick={onAgrupar} 
               title="Gerenciar estratégia" 
@@ -1166,12 +1353,17 @@ function OperacaoEncerradaCard({
           </div>
         </div>
 
-        <div className="pt-2.5 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
+        <div className="pt-2.5 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
           <div>
             <p className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Resultado Final</p>
             <p className={`text-base font-bold font-mono ${(op.resultadoFinal ?? 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
               {formatCurrency(op.resultadoFinal ?? 0)}
             </p>
+            {isVenda && temTravas && (
+              <p className="text-[10px] font-mono text-rose-600 dark:text-rose-400 mt-0.5">
+                Trava já descontada: -{formatCurrency(custoLiquidoTravas)}
+              </p>
+            )}
           </div>
           {temVinculo && (
             <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold border ${
