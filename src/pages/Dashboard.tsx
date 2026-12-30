@@ -6,7 +6,8 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { useTheme } from '@/components/ThemeProvider';
 import { useNavigate } from 'react-router-dom';
 import VencimentoAlerta from '@/components/VencimentoAlerta';
-import { TrendingUp, TrendingDown, Wallet, Scale, ChevronDown, ChevronUp, Layers, CheckCircle2, ArrowRight, Search, X, RotateCcw } from 'lucide-react';
+import { ModalVencimentos } from '@/components/ModalVencimentos';
+import { TrendingUp, TrendingDown, Wallet, Scale, ChevronDown, ChevronUp, Layers, CheckCircle2, ArrowRight, Search, X, RotateCcw, Calendar } from 'lucide-react';
 
 export default function Dashboard() {
   const { operacoes } = useOperations();
@@ -16,6 +17,7 @@ export default function Dashboard() {
 
   // Estados para expansão dos 3 cards de topo
   const [expandedCard, setExpandedCard] = useState<'opcoes' | 'dividas' | 'liquido' | null>(null);
+  const [modalVencimentosOpen, setModalVencimentosOpen] = useState(false);
 
   // Estados da busca e filtros de análise por ativo no gráfico
   const [inputBuscaAtivo, setInputBuscaAtivo] = useState('');
@@ -181,6 +183,17 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       <VencimentoAlerta onBannerClick={() => navigate('/abertas', { state: { sortByExpiry: true } })} />
+
+      <div className="flex justify-end -mt-2">
+        <button
+          type="button"
+          onClick={() => setModalVencimentosOpen(true)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+        >
+          <Calendar className="w-3.5 h-3.5" />
+          <span>Vencimentos</span>
+        </button>
+      </div>
 
       {/* 4. Dashboard com três indicadores de topo (responsivos, com detalhamento expansível) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -694,6 +707,11 @@ export default function Dashboard() {
           </table>
         </div>
       </div>
+
+      <ModalVencimentos
+        isOpen={modalVencimentosOpen}
+        onClose={() => setModalVencimentosOpen(false)}
+      />
     </div>
   );
 }

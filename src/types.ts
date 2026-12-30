@@ -120,5 +120,6 @@ export interface BackupCompletoData {
   dataExportacao?: string;
   operacoes: Operacao[];
   dividas?: Divida[];
+  vencimentosEditados?: Record<string, string>;
 }
 

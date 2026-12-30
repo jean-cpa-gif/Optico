@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X, AlertTriangle, Scissors } from 'lucide-react';
 import { Operacao, EventoOperacao } from '@/types';
 import { formatCurrency } from '@/lib/utils';
 import { calcularCustoLiquidoTravas } from '@/lib/travas';
+import { obterProximos12Vencimentos } from '@/lib/vencimentos';
 
 // ==========================================
 // MODAL: AUMENTAR POSIÇÃO
@@ -440,11 +441,13 @@ export function ModalEditarOperacao({ op, onClose, onConfirm, gruposExistentes =
   const [ativo, setAtivo] = useState(op.ativo);
   const [tipoOpcao, setTipoOpcao] = useState(op.tipoOpcao);
   const [direcaoInicial, setDirecaoInicial] = useState(op.direcaoInicial);
-  const [strikeInicial, setStrikeInicial] = useState(op.strikeInicial.toString());
+  const [strikeInicial, setStrikeInicial] = useState(op.strikeInicial > 0 ? op.strikeInicial.toString() : '');
   const [quantidadeInicial, setQuantidadeInicial] = useState(op.quantidadeInicial.toString());
   const [precoMedioOriginal, setPrecoMedioOriginal] = useState(op.precoMedioOriginal.toString());
   const [dataAbertura, setDataAbertura] = useState(op.dataAbertura);
   const [vencimentoAtual, setVencimentoAtual] = useState(op.vencimentoAtual);
+  const proximosVencimentos = useMemo(() => obterProximos12Vencimentos(), []);
+  const mesVencimentoSelecionado = proximosVencimentos.find(v => v.dataISO === vencimentoAtual)?.chaveMes || '';
   const [status, setStatus] = useState(op.status);
   const [grupoEstrategia, setGrupoEstrategia] = useState(op.grupoEstrategia || '');
   
@@ -458,7 +461,7 @@ export function ModalEditarOperacao({ op, onClose, onConfirm, gruposExistentes =
       ativo: ativo.trim().toUpperCase(),
       tipoOpcao,
       direcaoInicial,
-      strikeInicial: parseFloat(strikeInicial) || 0,
+      strikeInicial: strikeInicial.trim() ? (parseFloat(strikeInicial) || 0) : 0,
       quantidadeInicial: parseInt(quantidadeInicial, 10) || 0,
       precoMedioOriginal: parseFloat(precoMedioOriginal) || 0,
       dataAbertura,
@@ -533,9 +536,9 @@ export function ModalEditarOperacao({ op, onClose, onConfirm, gruposExistentes =
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Inicial (R$)</label>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Inicial (R$) (opcional)</label>
                 <input 
-                  type="number" step="0.01" min="0" required value={strikeInicial} onChange={(e) => setStrikeInicial(e.target.value)}
+                  type="number" step="0.01" min="0" placeholder="Opcional" value={strikeInicial} onChange={(e) => setStrikeInicial(e.target.value)}
                   className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-sm font-mono"
                 />
               </div>
@@ -566,10 +569,30 @@ export function ModalEditarOperacao({ op, onClose, onConfirm, gruposExistentes =
 
               <div className="col-span-2">
                 <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Vencimento Atual</label>
-                <input 
-                  type="date" required value={vencimentoAtual} onChange={(e) => setVencimentoAtual(e.target.value)}
-                  className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-sm"
-                />
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={mesVencimentoSelecionado}
+                    onChange={(e) => {
+                      const encontrado = proximosVencimentos.find(v => v.chaveMes === e.target.value);
+                      if (encontrado) {
+                        setVencimentoAtual(encontrado.dataISO);
+                      }
+                    }}
+                    aria-label="Selecionar mês de vencimento"
+                    className="sm:w-44 rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="">Selecionar mês...</option>
+                    {proximosVencimentos.map(v => (
+                      <option key={v.chaveMes} value={v.chaveMes}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input 
+                    type="date" required value={vencimentoAtual} onChange={(e) => setVencimentoAtual(e.target.value)}
+                    className="flex-1 rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-sm"
+                  />
+                </div>
               </div>
 
               <div className="col-span-2">
@@ -684,8 +707,8 @@ export function ModalEditarEvento({ op, evento, onClose, onConfirm }: ModalEdita
 
   // rolagem specific fields
   const [novoAtivo, setNovoAtivo] = useState(evento.novoAtivo || '');
-  const [strikeAnterior, setStrikeAnterior] = useState(evento.strikeAnterior?.toString() || '');
-  const [strikeNovo, setStrikeNovo] = useState(evento.strikeNovo?.toString() || '');
+  const [strikeAnterior, setStrikeAnterior] = useState(evento.strikeAnterior && evento.strikeAnterior > 0 ? evento.strikeAnterior.toString() : '');
+  const [strikeNovo, setStrikeNovo] = useState(evento.strikeNovo && evento.strikeNovo > 0 ? evento.strikeNovo.toString() : '');
   const [quantidadeAnterior, setQuantidadeAnterior] = useState(evento.quantidadeAnterior?.toString() || '');
   const [quantidadeNova, setQuantidadeNova] = useState(evento.quantidadeNova?.toString() || '');
   const [precoRecompra, setPrecoRecompra] = useState(evento.precoRecompra?.toString() || '');
@@ -693,7 +716,7 @@ export function ModalEditarEvento({ op, evento, onClose, onConfirm }: ModalEdita
   const [novoVencimento, setNovoVencimento] = useState(evento.novoVencimento || '');
 
   // abertura specific fields
-  const [strike, setStrike] = useState(evento.strike?.toString() || '');
+  const [strike, setStrike] = useState(evento.strike && evento.strike > 0 ? evento.strike.toString() : '');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -780,9 +803,9 @@ export function ModalEditarEvento({ op, evento, onClose, onConfirm }: ModalEdita
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Inicial (R$)</label>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Inicial (R$) (opcional)</label>
                   <input 
-                    type="number" step="0.01" min="0" required value={strike} onChange={(e) => setStrike(e.target.value)}
+                    type="number" step="0.01" min="0" placeholder="Opcional" value={strike} onChange={(e) => setStrike(e.target.value)}
                     className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-sm font-mono"
                   />
                 </div>
@@ -814,16 +837,16 @@ export function ModalEditarEvento({ op, evento, onClose, onConfirm }: ModalEdita
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Anterior (R$)</label>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Anterior (R$) (opcional)</label>
                   <input 
-                    type="number" step="0.01" required value={strikeAnterior} onChange={(e) => setStrikeAnterior(e.target.value)}
+                    type="number" step="0.01" placeholder="Opcional" value={strikeAnterior} onChange={(e) => setStrikeAnterior(e.target.value)}
                     className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-sm font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Novo (R$)</label>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Novo (R$) (opcional)</label>
                   <input 
-                    type="number" step="0.01" required value={strikeNovo} onChange={(e) => setStrikeNovo(e.target.value)}
+                    type="number" step="0.01" placeholder="Opcional" value={strikeNovo} onChange={(e) => setStrikeNovo(e.target.value)}
                     className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-sm font-mono"
                   />
                 </div>

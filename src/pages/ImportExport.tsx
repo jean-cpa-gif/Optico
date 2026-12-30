@@ -6,6 +6,11 @@ import { Download, Upload, AlertTriangle, Trash2, Cloud, CloudUpload, CloudDownl
 import CloudConfirmModal from '@/components/CloudConfirmModal';
 import { ModalConfirmarExclusao } from '@/components/ModalConfirmarExclusao';
 import { Operacao, Divida, BackupCompletoData } from '@/types';
+import {
+  carregarVencimentosEditados,
+  sanitizarVencimentosEditados,
+  salvarVencimentosEditados,
+} from '@/lib/vencimentos';
 
 export default function ImportExport() {
   const { operacoes, importarDados, limparDados, showToast } = useOperations();
@@ -104,7 +109,8 @@ export default function ImportExport() {
       versao: 2,
       dataExportacao: new Date().toISOString(),
       operacoes,
-      dividas
+      dividas,
+      vencimentosEditados: carregarVencimentosEditados(),
     };
     const dataStr = JSON.stringify(backup, null, 2);
     const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
@@ -134,6 +140,7 @@ export default function ImportExport() {
 
         let operacoesImportar: Operacao[] = [];
         let dividasImportar: Divida[] | undefined = undefined;
+        let vencimentosImportar: Record<string, string> | undefined = undefined;
 
         if (Array.isArray(json)) {
           // Formato legado (apenas lista de operações)
@@ -148,6 +155,16 @@ export default function ImportExport() {
               throw new Error('Formato inválido. O campo "dividas" deve ser uma lista.');
             }
             dividasImportar = json.dividas;
+          }
+          if (json.vencimentosEditados !== undefined) {
+            if (
+              typeof json.vencimentosEditados !== 'object' ||
+              json.vencimentosEditados === null ||
+              Array.isArray(json.vencimentosEditados)
+            ) {
+              throw new Error('Formato inválido. O campo "vencimentosEditados" deve ser um objeto.');
+            }
+            vencimentosImportar = sanitizarVencimentosEditados(json.vencimentosEditados);
           }
         } else {
           throw new Error('Formato de backup não reconhecido.');
@@ -176,6 +193,17 @@ export default function ImportExport() {
         // Se for backup antigo de operações, aceita sem apagar dívidas existentes!
         if (dividasImportar !== undefined) {
           importarDividas(dividasImportar, substituir);
+        }
+
+        // Se o arquivo possui datas de vencimento editadas, importa (mesclando ou substituindo).
+        // Arquivos antigos sem essa tabela continuam funcionando sem apagar datas locais.
+        if (vencimentosImportar !== undefined) {
+          if (substituir) {
+            salvarVencimentosEditados(vencimentosImportar);
+          } else {
+            const atuais = carregarVencimentosEditados();
+            salvarVencimentosEditados({ ...atuais, ...vencimentosImportar });
+          }
         }
 
         const msgDividas = dividasImportar ? ` e ${dividasImportar.length} dívidas` : '';

@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useOperations } from '@/store/OperationsContext';
+import { obterProximos12Vencimentos } from '@/lib/vencimentos';
 
 export default function NovaOperacao() {
   const { operacoes, addOperacao } = useOperations();
   const navigate = useNavigate();
 
   const gruposCadastrados = Array.from(new Set(operacoes.map(op => op.grupoEstrategia).filter(Boolean) as string[])).sort();
+  const proximosVencimentos = useMemo(() => obterProximos12Vencimentos(), []);
 
   const [direcaoInicial, setDirecaoInicial] = useState<'C' | 'V'>('V');
   const [ativo, setAtivo] = useState('');
@@ -15,18 +17,20 @@ export default function NovaOperacao() {
   const [quantidadeInicial, setQuantidadeInicial] = useState('');
   const [precoMedioOriginal, setPrecoMedioOriginal] = useState('');
   const [dataAbertura, setDataAbertura] = useState(new Date().toISOString().split('T')[0]);
-  const [vencimentoAtual, setVencimentoAtual] = useState('');
+  const [vencimentoAtual, setVencimentoAtual] = useState(() => proximosVencimentos[0]?.dataISO || '');
   const [grupoEstrategia, setGrupoEstrategia] = useState('');
+
+  const mesSelecionado = proximosVencimentos.find(v => v.dataISO === vencimentoAtual)?.chaveMes || '';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ativo || !strikeInicial || !quantidadeInicial || !precoMedioOriginal || !dataAbertura || !vencimentoAtual) return;
+    if (!ativo || !quantidadeInicial || !precoMedioOriginal || !dataAbertura || !vencimentoAtual) return;
 
     addOperacao({
       ativo: ativo.trim().toUpperCase(),
       tipoOpcao,
       direcaoInicial,
-      strikeInicial: parseFloat(strikeInicial),
+      strikeInicial: strikeInicial.trim() ? (parseFloat(strikeInicial) || 0) : 0,
       quantidadeInicial: parseInt(quantidadeInicial, 10),
       precoMedioOriginal: parseFloat(precoMedioOriginal),
       dataAbertura,
@@ -90,12 +94,12 @@ export default function NovaOperacao() {
           </div>
 
           <div>
-            <label className="block text-[9px] font-semibold text-slate-400 uppercase tracking-wider mb-1">Strike (R$)</label>
+            <label className="block text-[9px] font-semibold text-slate-400 uppercase tracking-wider mb-1">Strike (R$) (opcional)</label>
             <input
               type="number"
               step="0.01"
               min="0.01"
-              required
+              placeholder="Opcional"
               value={strikeInicial}
               onChange={(e) => setStrikeInicial(e.target.value)}
               className="w-full rounded-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
@@ -139,15 +143,35 @@ export default function NovaOperacao() {
             />
           </div>
 
-          <div>
+          <div className="md:col-span-2">
             <label className="block text-[9px] font-semibold text-slate-400 uppercase tracking-wider mb-1">Vencimento</label>
-            <input
-              type="date"
-              required
-              value={vencimentoAtual}
-              onChange={(e) => setVencimentoAtual(e.target.value)}
-              className="w-full rounded-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                value={mesSelecionado}
+                onChange={(e) => {
+                  const encontrado = proximosVencimentos.find(v => v.chaveMes === e.target.value);
+                  if (encontrado) {
+                    setVencimentoAtual(encontrado.dataISO);
+                  }
+                }}
+                aria-label="Selecionar mês de vencimento"
+                className="sm:w-48 rounded-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              >
+                <option value="">Selecionar mês...</option>
+                {proximosVencimentos.map(v => (
+                  <option key={v.chaveMes} value={v.chaveMes}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                required
+                value={vencimentoAtual}
+                onChange={(e) => setVencimentoAtual(e.target.value)}
+                className="flex-1 rounded-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
           </div>
 
           <div className="md:col-span-2">

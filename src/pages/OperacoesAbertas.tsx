@@ -1,8 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useOperations } from '@/store/OperationsContext';
 import { useDividas } from '@/store/DividasContext';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { calcularResumoTravas, calcularCustoBrutoTrava, calcularCustoLiquidoTravas } from '@/lib/travas';
+import { carregarVencimentosEditados, obterProximos12Vencimentos, obterVencimentoMesSeguinte } from '@/lib/vencimentos';
 import { differenceInDays } from 'date-fns';
 import { Operacao, EventoOperacao, Divida } from '@/types';
 import { X, ChevronDown, ChevronUp, Pencil, Trash2, Clock, Plus, AlertTriangle, SlidersHorizontal, Search, Scissors, Link2, Layers, Shield, ShieldCheck } from 'lucide-react';
@@ -729,7 +730,7 @@ function OperacaoCard({
           </div>
           <div>
             <p className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Strike Atual</p>
-            <p className="font-bold font-mono text-sm text-slate-800 dark:text-slate-200">{formatCurrency(op.strikeAtual)}</p>
+            <p className="font-bold font-mono text-sm text-slate-800 dark:text-slate-200">{op.strikeAtual > 0 ? formatCurrency(op.strikeAtual) : '—'}</p>
           </div>
           <div>
             <p className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Preço Médio Atual</p>
@@ -1096,8 +1097,20 @@ function ModalRolar({ op, onClose, onConfirm }: { op: Operacao, onClose: () => v
   const [precoRecompra, setPrecoRecompra] = useState('');
   const [precoVendaNova, setPrecoVendaNova] = useState('');
   const [quantidadeNova, setQuantidadeNova] = useState(op.quantidadeAtual.toString());
-  const [strikeNovo, setStrikeNovo] = useState(op.strikeAtual.toString());
-  const [novoVencimento, setNovoVencimento] = useState('');
+  const [strikeNovo, setStrikeNovo] = useState(op.strikeAtual > 0 ? op.strikeAtual.toString() : '');
+  const { opcoesVencimentos, vencimentoSugerido } = useMemo(() => {
+    const editados = carregarVencimentosEditados();
+    const lista = obterProximos12Vencimentos(editados);
+    const sugerido = obterVencimentoMesSeguinte(op.vencimentoAtual, editados);
+    const jaExiste = lista.some(item => item.chaveMes === sugerido.chaveMes);
+    const opcoes = jaExiste
+      ? lista
+      : [...lista, sugerido].sort((a, b) => a.chaveMes.localeCompare(b.chaveMes));
+    return { opcoesVencimentos: opcoes, vencimentoSugerido: sugerido };
+  }, [op.vencimentoAtual]);
+
+  const [novoVencimento, setNovoVencimento] = useState(() => vencimentoSugerido.dataISO);
+  const mesVencimentoSelecionado = opcoesVencimentos.find(v => v.dataISO === novoVencimento)?.chaveMes || '';
 
   const isVenda = op.direcaoInicial === 'V';
   const pr = parseFloat(precoRecompra) || 0;
@@ -1169,13 +1182,39 @@ function ModalRolar({ op, onClose, onConfirm }: { op: Operacao, onClose: () => v
             </div>
 
             <div>
-              <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Novo Strike (R$)</label>
-              <input type="number" step="0.01" min="0.01" required value={strikeNovo} onChange={(e) => setStrikeNovo(e.target.value)} className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
+              <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Novo Strike (R$) (opcional)</label>
+              <input type="number" step="0.01" min="0.01" placeholder="Opcional" value={strikeNovo} onChange={(e) => setStrikeNovo(e.target.value)} className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
             </div>
 
             <div className="col-span-2">
               <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Novo Vencimento</label>
-              <input type="date" required value={novoVencimento} onChange={(e) => setNovoVencimento(e.target.value)} className="w-full rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  value={mesVencimentoSelecionado}
+                  onChange={(e) => {
+                    const encontrado = opcoesVencimentos.find(v => v.chaveMes === e.target.value);
+                    if (encontrado) {
+                      setNovoVencimento(encontrado.dataISO);
+                    }
+                  }}
+                  aria-label="Selecionar mês de vencimento"
+                  className="sm:w-44 rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                >
+                  <option value="">Selecionar mês...</option>
+                  {opcoesVencimentos.map(v => (
+                    <option key={v.chaveMes} value={v.chaveMes}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  required
+                  value={novoVencimento}
+                  onChange={(e) => setNovoVencimento(e.target.value)}
+                  className="flex-1 rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
             </div>
           </div>
 
@@ -1209,12 +1248,12 @@ function ModalRolar({ op, onClose, onConfirm }: { op: Operacao, onClose: () => v
           <button onClick={onClose} className="flex-1 py-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-sm">Cancelar</button>
           <button 
             onClick={() => {
-              if(pr>0 && pvn>0 && qn>0 && strikeNovo && novoVencimento) {
+              if(pr>0 && pvn>0 && qn>0 && novoVencimento) {
                 onConfirm({
                   data,
                   novoAtivo: nomeOpcaoFinal,
                   strikeAnterior: op.strikeAtual,
-                  strikeNovo: parseFloat(strikeNovo),
+                  strikeNovo: strikeNovo.trim() ? (parseFloat(strikeNovo) || 0) : 0,
                   quantidadeAnterior: op.quantidadeAtual,
                   quantidadeNova: qn,
                   precoRecompra: pr,
@@ -1349,7 +1388,7 @@ function OperacaoEncerradaCard({
           </div>
           <div>
             <span className="text-[9px] text-slate-400 uppercase font-semibold block">Strike</span>
-            <p className="font-mono font-bold text-slate-700 dark:text-slate-200">{formatCurrency(op.strikeAtual)}</p>
+            <p className="font-mono font-bold text-slate-700 dark:text-slate-200">{op.strikeAtual > 0 ? formatCurrency(op.strikeAtual) : '—'}</p>
           </div>
         </div>
 

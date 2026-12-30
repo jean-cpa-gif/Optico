@@ -103,7 +103,7 @@ export function calcularResumoTravas(op: Operacao, hojeISO: string = getHojeLoca
   }
 
   let perdaMaxima: number | null = null;
-  if (!aviso && op.direcaoInicial === 'V' && op.quantidadeAtual > 0) {
+  if (!aviso && op.direcaoInicial === 'V' && op.quantidadeAtual > 0 && op.strikeAtual > 0) {
     const travasComStrike = travas.filter(
       (t): t is Trava & { strike: number } => t.strike !== null && t.strike !== undefined && t.strike > 0
     );

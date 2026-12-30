@@ -71,7 +71,7 @@ export function garantirHistoricoEventos(op: Operacao): Operacao {
     id: `abertura-${op.id}`,
     tipo: 'abertura',
     data: op.dataAbertura,
-    detalhes: `Abertura de posição: ${op.quantidadeInicial}x @ R$ ${op.precoMedioOriginal.toFixed(2)} (Strike R$ ${op.strikeInicial.toFixed(2)})`,
+    detalhes: `Abertura de posição: ${op.quantidadeInicial}x @ R$ ${op.precoMedioOriginal.toFixed(2)}${op.strikeInicial > 0 ? ` (Strike R$ ${op.strikeInicial.toFixed(2)})` : ''}`,
     quantidade: op.quantidadeInicial,
     preco: op.precoMedioOriginal,
     strike: op.strikeInicial,
@@ -84,7 +84,7 @@ export function garantirHistoricoEventos(op: Operacao): Operacao {
         id: `rolagem-${op.id}-${idx}-${Date.now()}`,
         tipo: 'rolagem',
         data: r.data,
-        detalhes: `Rolagem: Strike R$ ${r.strikeAnterior.toFixed(2)} → R$ ${r.strikeNovo.toFixed(2)}, Qtd ${r.quantidadeAnterior} → ${r.quantidadeNova}`,
+        detalhes: `Rolagem: ${r.strikeAnterior > 0 || r.strikeNovo > 0 ? `Strike R$ ${r.strikeAnterior.toFixed(2)} → R$ ${r.strikeNovo.toFixed(2)}, ` : ''}Qtd ${r.quantidadeAnterior} → ${r.quantidadeNova}`,
         quantidadeAnterior: r.quantidadeAnterior,
         quantidadeNova: r.quantidadeNova,
         precoRecompra: r.precoRecompra,
@@ -315,7 +315,7 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
       id: uuidv4(),
       tipo: 'abertura',
       data: opData.dataAbertura,
-      detalhes: `Abertura de posição: ${opData.quantidadeInicial}x @ R$ ${Number(opData.precoMedioOriginal).toFixed(2)} (Strike R$ ${Number(opData.strikeInicial).toFixed(2)})`,
+      detalhes: `Abertura de posição: ${opData.quantidadeInicial}x @ R$ ${Number(opData.precoMedioOriginal).toFixed(2)}${Number(opData.strikeInicial) > 0 ? ` (Strike R$ ${Number(opData.strikeInicial).toFixed(2)})` : ''}`,
       quantidade: opData.quantidadeInicial,
       preco: opData.precoMedioOriginal,
       strike: opData.strikeInicial,
@@ -357,7 +357,7 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
         id: uuidv4(),
         tipo: 'rolagem',
         data: rData.data,
-        detalhes: `Rolagem: ${detalheNome}Strike R$ ${rData.strikeAnterior.toFixed(2)} → R$ ${rData.strikeNovo.toFixed(2)}, Qtd ${rData.quantidadeAnterior} → ${rData.quantidadeNova}`,
+        detalhes: `Rolagem: ${detalheNome}${rData.strikeAnterior > 0 || rData.strikeNovo > 0 ? `Strike R$ ${rData.strikeAnterior.toFixed(2)} → R$ ${rData.strikeNovo.toFixed(2)}, ` : ''}Qtd ${rData.quantidadeAnterior} → ${rData.quantidadeNova}`,
         quantidadeAnterior: rData.quantidadeAnterior,
         quantidadeNova: rData.quantidadeNova,
         precoRecompra: rData.precoRecompra,
@@ -626,7 +626,7 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
           quantidade: opMesclada.quantidadeInicial,
           preco: opMesclada.precoMedioOriginal,
           strike: opMesclada.strikeInicial,
-          detalhes: `Abertura de posição: ${opMesclada.quantidadeInicial}x @ R$ ${Number(opMesclada.precoMedioOriginal).toFixed(2)} (Strike R$ ${Number(opMesclada.strikeInicial).toFixed(2)})`
+          detalhes: `Abertura de posição: ${opMesclada.quantidadeInicial}x @ R$ ${Number(opMesclada.precoMedioOriginal).toFixed(2)}${Number(opMesclada.strikeInicial) > 0 ? ` (Strike R$ ${Number(opMesclada.strikeInicial).toFixed(2)})` : ''}`
         };
       }
 
@@ -709,12 +709,13 @@ export function OperationsProvider({ children }: { children: React.ReactNode }) 
           const detalheNome = mesclado.novoAtivo && mesclado.ativoAnterior && mesclado.novoAtivo !== mesclado.ativoAnterior
             ? `Opção: ${mesclado.ativoAnterior} → ${mesclado.novoAtivo} | `
             : (mesclado.novoAtivo ? `Opção: ${mesclado.novoAtivo} | ` : '');
-          mesclado.detalhes = `Rolagem: ${detalheNome}Strike R$ ${strAnt.toFixed(2)} → R$ ${strNov.toFixed(2)}, Qtd ${qtyAnt} → ${qtyNov}`;
+          const detalheStrike = strAnt > 0 || strNov > 0 ? `Strike R$ ${strAnt.toFixed(2)} → R$ ${strNov.toFixed(2)}, ` : '';
+          mesclado.detalhes = `Rolagem: ${detalheNome}${detalheStrike}Qtd ${qtyAnt} → ${qtyNov}`;
         } else if (mesclado.tipo === 'abertura') {
           const qty = mesclado.quantidade || 0;
           const prc = mesclado.preco || 0;
           const str = mesclado.strike || 0;
-          mesclado.detalhes = `Abertura de posição: ${qty}x @ R$ ${prc.toFixed(2)} (Strike R$ ${str.toFixed(2)})`;
+          mesclado.detalhes = `Abertura de posição: ${qty}x @ R$ ${prc.toFixed(2)}${str > 0 ? ` (Strike R$ ${str.toFixed(2)})` : ''}`;
         }
 
         return mesclado;

@@ -134,7 +134,8 @@ export function ModalTrava({ op, onClose, onAdicionar, onEditar, onExcluir }: Mo
               <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">Trava</h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{op.ativo}</span>
-                {' '}• {op.tipoOpcao} vendida • {op.quantidadeAtual.toLocaleString('pt-BR')} un • Strike {formatCurrency(op.strikeAtual)}
+                {' '}• {op.tipoOpcao} vendida • {op.quantidadeAtual.toLocaleString('pt-BR')} un
+                {op.strikeAtual > 0 ? ` • Strike ${formatCurrency(op.strikeAtual)}` : ''}
               </p>
             </div>
           </div>

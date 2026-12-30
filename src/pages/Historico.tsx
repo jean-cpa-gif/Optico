@@ -209,7 +209,7 @@ export default function Historico() {
                   </button>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  {op.quantidadeAtual} contratos • Strike {formatCurrency(op.strikeAtual)}
+                  {op.quantidadeAtual} contratos{op.strikeAtual > 0 ? ` • Strike ${formatCurrency(op.strikeAtual)}` : ''}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Vencimento: {formatDate(op.vencimentoAtual)}
